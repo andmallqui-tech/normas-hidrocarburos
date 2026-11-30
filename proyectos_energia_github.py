@@ -749,7 +749,7 @@ def ficha_desde_api(data):
             continue
         det = (sg.get("detalle") or "").strip()
         obs = (sg.get("observacion") or "").strip()
-        if obs and obs != det:
+        if obs and normalizar_texto(obs) not in normalizar_texto(det):
             det = f"{det} {obs}".strip()
         coms = [c.strip() for c in (sg.get("desComisiones") or "").split(";") if c.strip()]
         evs.append({"fecha": fecha, "estado": (sg.get("desEstado") or "").strip(), "detalle": det,
@@ -885,6 +885,12 @@ def puntaje(tags, claves, comision, confianza):
     return min(100, p)
 
 
+def incompleta(prev):
+    """True si la fila guardada nunca recibió los datos de la ficha (sumilla, historial, último movimiento)."""
+    return bool(prev) and not (str(prev.get("sumilla") or "").strip() and str(prev.get("historial") or "").strip()
+                               and str(prev.get("fecha_mov") or "").strip())
+
+
 def construir_fila(base, fi, prev):
     """Une lista + ficha en una fila final. Si la ficha falló, conserva lo de la corrida anterior."""
     r = {k: v for k, v in base.items() if k not in ("autores_lista", "comision", "_reg")}
@@ -923,7 +929,7 @@ def construir_fila(base, fi, prev):
         if r["cerrado"]:
             r["cierre_txt"] = "Publicada en El Peruano"
     r["puntaje"] = puntaje(base["subsector"], base["claves"], r.get("comisiones", ""), base["confianza"])
-    r["primera_deteccion"] = prev["primera_deteccion"] if prev else str(HOY)
+    r["primera_deteccion"] = (prev.get("primera_deteccion") or HOY.strftime("%d/%m/%Y")) if prev else HOY.strftime("%d/%m/%Y")
     r["ultimo_cambio"] = prev.get("ultimo_cambio", "") if prev else ""
     return r
 
@@ -1153,11 +1159,14 @@ def leer_proyectos(servicio, sid):
         r["periodo"], r["numero"] = m.groups()
         r["id"] = f"{m.group(1)}-{m.group(2)}"
         r["dictamen"] = r["dictamen"].strip().lower() in ("sí", "si")
-        r["cerrado"] = r["cerrado"].strip().lower() in ("sí", "si")
+        r["cerrado"] = bool(re.match(r"s[ií]\b", r["cerrado"].strip().lower()))
+        if r["cerrado"] and "·" in fila[[c[0] for c in COLUMNAS].index("cerrado")]:      # conserva "Ley N° ..." ya guardado
+            r["cierre_txt"] = fila[[c[0] for c in COLUMNAS].index("cerrado")].split("·", 1)[1].strip()
         r["puntaje"] = int(r["puntaje"]) if r["puntaje"].strip().isdigit() else 0
         partes = [x.strip() for x in r["autores"].split(";") if x.strip()]
         r["principal"], r["coautores"] = (partes[0] if partes else ""), partes[1:]
-        r["cierre_txt"], r["cierre_fecha"] = "", ""
+        r.setdefault("cierre_txt", "")
+        r["cierre_fecha"] = r.get("cierre_fecha", "")
         r["_fila"], r["_valores"] = i, fila
         prev[r["id"]] = r
     return prev
@@ -1167,7 +1176,11 @@ def fila_hoja(r):
     out = []
     for k, _, _ in COLUMNAS:
         v = r.get(k, "")
-        if k in ("dictamen", "cerrado"):
+        if k == "cerrado":
+            extra = " · ".join(x for x in (str(r.get("cierre_txt") or ""),
+                                           f"({r['cierre_fecha']})" if r.get("cierre_fecha") else "") if x)
+            v = ("Sí" + (f" · {extra}" if extra else "")) if v else "No"
+        elif k == "dictamen":
             v = "Sí" if v else "No"
         out.append(str(v)[:49000])
     return out
@@ -1281,7 +1294,8 @@ def main():
     print(f"\n📊 Revisados: {revisados} · Energía: {len(energia)} · Descartados: {descartados}")
 
     # --- leer las fichas (Selenium) -------------------------------------------
-    abiertos = [f for f in energia if not (previos.get(f["id"], {}).get("cerrado"))]
+    abiertos = [f for f in energia
+                if not (previos.get(f["id"], {}).get("cerrado") and not incompleta(previos.get(f["id"])))]
     completa = COMPLETA or primera or HOY.day <= 7 or USAR_API   # con API se leen todas (≈2 min); con Chrome, mixta
     pendientes = []
     for f in abiertos:
@@ -1300,11 +1314,15 @@ def main():
     rows, a_guardar, eventos = [], [], []
     for f in energia:
         prev = previos.get(f["id"])
-        if prev and prev.get("cerrado"):            # cerrado: deja de monitorearse
+        if prev and prev.get("cerrado") and not incompleta(prev):   # cerrado y completo: deja de monitorearse
             rows.append(prev)
             continue
         r = construir_fila(f, fichas.get(f["id"]), prev)
-        eventos += comparar(prev, r)
+        if incompleta(prev) and fichas.get(f["id"]):
+            # primera vez que se completa con la ficha: no es una novedad, no genera alerta
+            r["ultimo_cambio"] = prev.get("ultimo_cambio", "")
+        else:
+            eventos += comparar(prev, r)
         rows.append(r)
         a_guardar.append((r, prev))
 
