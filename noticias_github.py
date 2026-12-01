@@ -557,6 +557,17 @@ def filtrar_pre(items):
 # Se busca el nombre como texto dentro de la fuente que informa Google (sin tildes, minúsculas).
 # ✏️ EDITABLE: medios con los que SÍ trabajamos (minúsculas, sin tildes).
 # Se compara con el nombre de la fuente y con el dominio. Lista vacía [] = acepta cualquiera.
+
+FUENTES_TIER = {
+    3: ["energiminas", "rumbo minero", "gestion", "el comercio", "andina", "reuters",
+        "bloomberg", "semana economica", "gob pe", "el peruano", "el gas noticias"],
+    2: ["la republica", "rpp", "infobae", "peru21", "proactivo", "mineria energia",
+        "convoca", "ojo publico", "desde adentro", "desdeadentro"],
+    0: ["msn", "yahoo", "facebook", "youtube", "tiktok", "twitter", "x.com", "dailyhunt", "newsbreak"],
+}
+TIER_DEFECTO = 1
+MAX_CANDIDATOS_POR_GRUPO = 3
+
 FUENTES_PERMITIDAS = [
     "gestion", "el comercio", "la republica", "rpp", "andina", "peru21", "infobae",
     "energiminas", "rumbo minero", "proactivo", "el peruano", "reuters", "desde adentro"
@@ -573,9 +584,6 @@ def fuente_permitida(fuente, url=""):
     if any(coincide(x) for x in FUENTES_BLOQUEADAS):
         return False
     return (not FUENTES_PERMITIDAS) or any(coincide(x) for x in FUENTES_PERMITIDAS)
-  
-TIER_DEFECTO = 1
-MAX_CANDIDATOS_POR_GRUPO = 3          # a cuántos diarios del grupo se les abre la página para comparar
 
 _STOP = set("""de la el en y a los las del por con para un una al se que su sus lo como mas o es
 sobre entre tras ante desde hasta este esta estos estas ser fue han hay son sin tambien segun
