@@ -579,7 +579,8 @@ ALIAS = {
     'organismo de evaluacion y fiscalizacion ambiental': 'oefa',
     'ministerio del ambiente': 'minam',
     'servicio nacional de certificacion ambiental para las inversiones sostenibles': 'senace',
-}
+    'organismo supervisor de la inversion privada en telecomunicaciones': 'osiptel',
+}}
 def _alias(t):
     for largo, corto in ALIAS.items():
         t = t.replace(largo, corto)
@@ -619,6 +620,12 @@ AMBIENTE = _rx([
     r'limites? maximos? permisibles?', r'residuos solidos', r'remediacion', r'pasivos ambientales',
 ])
 
+TELECOM = _rx([
+    r'telecomunicacion\w*', r'osiptel', r'espectro radioelectrico', r'radiodifusion',
+    r'telefonia', r'servicios? publicos? moviles?', r'banda ancha', r'internet',
+    r'fibra optica', r'operadores? moviles?', r'portabilidad numerica', r'5g',
+    r'television digital', r'concesion(?:es)? de servicios? de telecomunicaciones',
+])
 # Gobernanza de los reguladores (OSINERGMIN, OSITRAN, SUNASS, OSIPTEL): decisión tuya, ver INCLUIR_REGULADORES
 REGULADORES = _rx([r'organismos? reguladores? de la inversion privada[a-z ]*', r'consejo directivo de (?:los )?organismos reguladores'])
 INCLUIR_REGULADORES = True
@@ -627,11 +634,12 @@ DEBILES = _rx([r'tarifas?', r'concesion\w*', r'lotes?', r'pozos?', r'terminal\w*
                r'fiscalizacion', r'regalias?', r'exploracion', r'explotacion', r'yacimientos?',
                r'licencia de operacion', r'peajes?', r'contratos? de licencia'])
 
-ENTIDAD_FUERTE = _rx([r'osinergmin', r'perupetro', r'petroperu', r'dgh', r'\d{4} os (?:cd|gg|grt|gart|gsm|gse|dsr|gfhl|gfgn)'])
+ENTIDAD_FUERTE = _rx([r'osinergmin', r'perupetro', r'petroperu', r'dgh', r'\d{4} os (?:cd|gg|grt|gart|gsm|gse|dsr|gfhl|gfgn)',
+                      r'osiptel', r'minam', r'senace', r'oefa'])
 ENTIDAD_AMPLIA = _rx([r'minem', r'oefa', r'minam', r'senace', r'\d{4} em', r'\d{4} minem', r'\d{4} oefa', r'\d{4} minam'])
 
 SECTOR_PRIORITARIO = _rx([r'energia y minas', r'energia minas', r'minem', r'osinergmin', r'perupetro',
-                          r'oefa', r'minam', r'ambiente', r'senace'])
+                          r'oefa', r'minam', r'ambiente', r'senace', r'osiptel'])
 SECTOR_SECUNDARIO = _rx([r'decretos? de urgencia', r'presidencia del consejo de ministros', r'pcm',
                          r'organismos? tecnicos? especializados?', r'organismos? reguladores?',
                          r'economia y finanzas', r'mef', r'transportes', r'autoridad portuaria'])
@@ -703,10 +711,12 @@ def evaluar_relevancia(texto_candidato, sector, vectorizador=None, X_base=None):
 
     n_core = _distintos(CORE, t, 2)
     n_infra = _distintos(INFRA_ENERGIA, t, 2)
+    n_tel = _distintos(TELECOM, t, 2)
     fuerte = bool(ENTIDAD_FUERTE.search(t))
-    tema_fuerte = n_core >= 2 or n_infra > 0 or fuerte
+    tema_fuerte = n_core >= 2 or n_infra > 0 or n_tel > 0 or fuerte
     if n_core:  p += 3 * n_core;  why.append(f"hidrocarburos x{n_core}")
     if n_infra: p += 3 * n_infra; why.append(f"energia/infra x{n_infra}")
+    if n_tel:   p += 3 * n_tel;   why.append(f"telecom x{n_tel}")
     if fuerte:  p += 4;           why.append("entidad fuerte")
     elif ENTIDAD_AMPLIA.search(t): p += 2; why.append("entidad amplia")
     if INCLUIR_REGULADORES and REGULADORES.search(t): p += 3; why.append("reguladores")
@@ -715,7 +725,7 @@ def evaluar_relevancia(texto_candidato, sector, vectorizador=None, X_base=None):
     n = _distintos(ENERGIA_GENERAL, t, 2)
     if n: p += n; why.append(f"energia general x{n}")
     n = _distintos(AMBIENTE, t, 2)
-    if n: p += n; why.append(f"ambiente x{n}")
+    if n: p += 2 * n; why.append(f"ambiente x{n}")
     if p >= 1:                                   # señales débiles y TF-IDF SOLO refuerzan
         n = _distintos(DEBILES, t, 3)
         if n: p += 0.5 * n; why.append(f"debiles x{n}")
