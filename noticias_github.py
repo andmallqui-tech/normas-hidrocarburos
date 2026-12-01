@@ -75,6 +75,11 @@ ENCABEZADOS = ["FECHA CAPTURA", "TITULAR", "FECHA PUBLICACIÓN", "FUENTE", "RESU
 ULTIMA_COL = chr(ord("A") + len(CAMPOS) - 1)         # "I"
 ANCHOS = [110, 480, 120, 130, 320, 260, 260, 95, 110, 260]  # píxeles por columna
 ZONA = ZoneInfo("America/Lima")
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+         "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+def fecha_larga(d):
+    """date -> '5 de noviembre de 2026'"""
+    return f"{d.day} de {MESES[d.month - 1]} de {d.year}"
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
 HOY = datetime.now(ZONA).date()   # Lima, igual que enviar_correos.py (el runner está en UTC)
@@ -570,7 +575,7 @@ MAX_CANDIDATOS_POR_GRUPO = 3
 
 FUENTES_PERMITIDAS = [
     "gestion", "el comercio", "la republica", "rpp", "andina", "peru21", "infobae",
-    "energiminas", "rumbo minero", "proactivo", "el peruano", "reuters", "desde adentro"
+    "energiminas", "rumbo minero", "proactivo", "el peruano", "reuters", "desde adentro",
     "semana economica",
 ]
 # Medios que NUNCA queremos
@@ -1128,8 +1133,8 @@ def _h(t):
 
 
 def _enlace_tg(url):
-    """Muestra el enlace ACORTADO como texto (Telegram lo vuelve clicable solo)."""
-    return f"🔗 {htmllib.escape(acortar(url), quote=False)}"
+    """Enlace completo (sin acortar). Telegram lo vuelve clicable solo."""
+    return f"🔗 {htmllib.escape(url, quote=False)}"
 
 
 def bloque_grises(max_n=6):
@@ -1139,24 +1144,26 @@ def bloque_grises(max_n=6):
         if k in vistos:
             continue
         vistos.add(k)
-        out.append(f"• {_h(n['titular'][:140])} ({_h(n.get('fuente', ''))})\n  {_enlace_tg(n['enlace'])}")
+        fuente = f"\n  {_h(n['fuente'])}" if n.get("fuente") else ""
+        out.append(f"• {_h(n['titular'][:140])}{fuente}\n  {_enlace_tg(n['enlace'])}")
         if len(out) >= max_n:
             break
-    return ("\n\n🔎 <b>Posibles</b> (el filtro dudó, revisa):\n" + "\n".join(out)) if out else ""
+    return ("\n\nPosibles (el filtro dudó, revisa):\n\n" + "\n\n".join(out)) if out else ""
 
 
 def mensaje_telegram(noticias):
-    """Mensaje en HTML de Telegram. Cada noticia es un bloque autónomo (separado por línea en blanco)."""
+    """Mensaje de Telegram: titular, fuente y enlace completo por noticia."""
+    encabezado = f"Noticias del sector hidrocarburos y energía, {fecha_larga(HOY)}"
     if not noticias:
-        return "📰 Noticias del sector: hoy no se encontraron noticias relevantes." + bloque_grises()
-    msg = f"📰 <b>Noticias del sector {HOY.strftime('%d/%m/%y')}</b>\n\n"
+        return f"{encabezado}\n\nHoy no se encontraron noticias relevantes." + bloque_grises()
+    bloques = [encabezado]
     for i, n in enumerate(noticias, 1):
-        fuente = f" <i>({_h(n['fuente'])})</i>" if n["fuente"] else ""
-        resumen = f"{_h(n['resumen'])}\n" if n.get("resumen") else ""
-        otras = f"📎 También en: {_h(n['otras_fuentes'])}\n" if n.get("otras_fuentes") else ""
-        sin_fecha = " ⚠️ <i>fecha sin verificar</i>" if not n.get("fecha_verificada", True) else ""
-        msg += f"{i}. <b>{_h(n['titular'])}</b>{fuente}{sin_fecha}\n{resumen}{otras}{_enlace_tg(n['enlace'])}\n\n"
-    return msg.strip() + bloque_grises()
+        lineas = [f"{i}. {_h(n['titular'])}"]
+        if n.get("fuente"):
+            lineas.append(_h(n["fuente"]))
+        lineas.append(_enlace_tg(n["enlace"]))
+        bloques.append("\n".join(lineas))
+    return "\n\n".join(bloques) + bloque_grises()
 
 
 def enviar_telegram_html(mensaje, bot_token, chat_id, limite=3800):
