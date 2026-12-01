@@ -230,6 +230,7 @@ EXTRANJERO = re.compile(r"\b(?:estados unidos|eeuu|ee uu|europa|europea|rusia|ru
 PERU = re.compile(r"\b(?:peru|peruano|peruana|peruanos|lima|callao|piura|talara|cusco|arequipa|loreto|tacna|"
                   r"ucayali|tumbes|junin|camisea|minem|osinergmin|perupetro|petroperu|oefa|senace|indecopi|"
                   r"minam|pluspetrol|tgp|calidda|fise|proinversion|coes|energia y minas|lotes? \d+|lotes? [ivx]+)\b")
+ENTIDAD_HC = re.compile(r"\b(?:osinergmin|perupetro|petroperu|dgh|petrotal|minem)\b")
 # Diarios peruanos: si el titular no menciona a Perú pero viene de uno de estos, se acepta
 FUENTES_PERUANAS = ["gestion", "el comercio", "la republica", "rpp", "andina", "peru21", "correo",
                     "exitosa", "energiminas", "rumbo minero", "proactivo", "canal n", "el peruano",
@@ -362,7 +363,7 @@ def temas_desde_normas(textos_pesos, n_max=6, min_veces=2):
     cuenta = Counter()
     for texto, peso in textos_pesos:
         t = _alias(normalizar_texto(texto))
-        hallados = {m.group(0) for m in CORE.finditer(t)} | {m.group(0) for m in ENTIDAD_FUERTE.finditer(t)}
+        hallados = {m.group(0) for m in CORE.finditer(t)} | {m.group(0) for m in ENTIDAD_HC.finditer(t)}
         hallados |= set(re.findall(r"\blotes? \d+\b", t))
         for h in hallados:
             if h not in _GENERICOS and len(h) >= 3:
@@ -426,7 +427,7 @@ def _hay_ancla_hc(t, mercado):
     if CORE.search(t) or VOCAB_PERU.search(t) or TEMA_PERU.search(t) or mercado or reorg:
         return True
     # Osinergmin también regula electricidad y minería: solo ancla si la nota no es de eso
-    if ENTIDAD_FUERTE.search(t) and not (INFRA_ENERGIA.search(t) or MINERIA.search(t)):
+    if ENTIDAD_HC.search(t) and not (INFRA_ENERGIA.search(t) or MINERIA.search(t)):
         return True
     return bool(INCLUIR_ELECTRICIDAD and (INFRA_ENERGIA.search(t) or VOCAB_RENOVABLE.search(t)))
 
@@ -532,6 +533,9 @@ def filtrar_pre(items):
     """Etapa 1 (solo titular, umbral laxo). Las que pasan se enriquecen (enlace real, fecha, resumen)."""
     ok = []
     for n in items:
+        if not fuente_permitida(n.get("fuente", ""), n.get("fuente_url", "")):
+            log(f"   🚫 Fuente no permitida [{n.get('fuente', '?')}]: {n['titular'][:70]}")
+            continue
         if TITULAR_GENERICO.search(n["titular"]) and not n.get("_enriquecida"):
             enriquecer(n)          # el titular real está en la página; con el genérico el puntaje sería 0
         pts, motivos, relevante, gris = puntuar_noticia(
@@ -551,13 +555,25 @@ def filtrar_pre(items):
 # -----------------------------------------------------------------------------
 # Prioridad de diarios (editable). 3 = primera opción ... 0 = evitar (agregadores/redes).
 # Se busca el nombre como texto dentro de la fuente que informa Google (sin tildes, minúsculas).
-FUENTES_TIER = {
-    3: ["energiminas", "rumbo minero", "gestion", "el comercio", "andina", "reuters",
-        "bloomberg", "semana economica", "gob pe", "el peruano", "el gas noticias"],
-    2: ["la republica", "rpp", "infobae", "peru21", "proactivo", "minería y energía",
-        "mineria y energia", "convoca", "ojo publico", "desde adentro", "desdeadentro"],
-    0: ["msn", "yahoo", "facebook", "youtube", "tiktok", "twitter", "x.com", "dailyhunt", "newsbreak"],
-}
+# ✏️ EDITABLE: medios con los que SÍ trabajamos (minúsculas, sin tildes).
+# Se compara con el nombre de la fuente y con el dominio. Lista vacía [] = acepta cualquiera.
+FUENTES_PERMITIDAS = [
+    "gestion", "el comercio", "la republica", "rpp", "andina", "peru21", "infobae",
+    "energiminas", "rumbo minero", "proactivo", "el peruano", "reuters", "desde adentro"
+    "semana economica",
+]
+# Medios que NUNCA queremos
+FUENTES_BLOQUEADAS = ["msn", "yahoo", "facebook", "youtube", "tiktok", "dailyhunt", "newsbreak"]
+
+def fuente_permitida(fuente, url=""):
+    f = normalizar_texto(fuente)
+    host = re.sub(r"^https?://(?:www\.)?", "", (url or "").lower()).split("/")[0]
+    def coincide(x):
+        return normalizar_texto(x) in f or x.replace(" ", "") in host
+    if any(coincide(x) for x in FUENTES_BLOQUEADAS):
+        return False
+    return (not FUENTES_PERMITIDAS) or any(coincide(x) for x in FUENTES_PERMITIDAS)
+  
 TIER_DEFECTO = 1
 MAX_CANDIDATOS_POR_GRUPO = 3          # a cuántos diarios del grupo se les abre la página para comparar
 
@@ -1029,7 +1045,7 @@ def _fila(n, captura):
         "fecha_pub": (n.get("fecha_real") or n.get("fecha_pub")).strftime("%Y-%m-%d") if (n.get("fecha_real") or n.get("fecha_pub")) else "",
         "fuente": n.get("fuente", ""),
         "resumen": n.get("resumen", ""),     # automático; puedes editarlo en la hoja
-        "enlace": n["enlace"],
+        "enlace": acortar(n["enlace"]),
         "puntaje": n.get("puntaje", "") + ("" if n.get("fecha_verificada", True) else " | ⚠ fecha sin verificar"),
         "enviar": "",                        # tú marcas S (o N)
         "enviado": "",                       # lo escribe enviar_correos.py
@@ -1104,8 +1120,8 @@ def _h(t):
 
 
 def _enlace_tg(url):
-    """Enlace con texto corto: la URL (aunque sea larguísima) queda oculta tras 'Leer nota'."""
-    return f'🔗 <a href="{htmllib.escape(url, quote=True)}">Leer nota</a>'
+    """Muestra el enlace ACORTADO como texto (Telegram lo vuelve clicable solo)."""
+    return f"🔗 {htmllib.escape(acortar(url), quote=False)}"
 
 
 def bloque_grises(max_n=6):
@@ -1190,7 +1206,7 @@ def procesar(crudas, enlaces_existentes=(), titulares_existentes=()):
         if n.get("obsoleta"):
             log(f"   🕰️  Descartada por fecha real {n['fecha_real']} (Google la mostró como reciente): {n['titular'][:60]}")
             continue
-        if n["enlace"] in enlaces:       # ahora sí se compara el enlace REAL (antes era el redirect de Google)
+        if n["enlace"] in enlaces or acortar(n["enlace"]) in enlaces:   # la hoja guarda el link corto
             log(f"   ♻️  Ya estaba en la hoja o repetida: {n['titular'][:60]}")
             continue
         pts, motivos, ok, gris = puntuar_noticia(
