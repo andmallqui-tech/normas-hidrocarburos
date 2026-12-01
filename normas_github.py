@@ -580,7 +580,7 @@ ALIAS = {
     'ministerio del ambiente': 'minam',
     'servicio nacional de certificacion ambiental para las inversiones sostenibles': 'senace',
     'organismo supervisor de la inversion privada en telecomunicaciones': 'osiptel',
-}}
+}
 def _alias(t):
     for largo, corto in ALIAS.items():
         t = t.replace(largo, corto)
