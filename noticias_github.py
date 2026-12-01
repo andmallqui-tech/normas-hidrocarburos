@@ -1133,8 +1133,8 @@ def _h(t):
 
 
 def _enlace_tg(url):
-    """Enlace completo (sin acortar). Telegram lo vuelve clicable solo."""
-    return f"🔗 {htmllib.escape(url, quote=False)}"
+    """Enlace ACORTADO (is.gd / TinyURL). Telegram lo vuelve clicable solo."""
+    return f"🔗 {htmllib.escape(acortar(url), quote=False)}"
 
 
 def bloque_grises(max_n=6):
